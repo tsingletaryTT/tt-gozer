@@ -226,6 +226,43 @@ def test_env_for_a_raw_lease_dict_reads_the_chips_key(tmp_path, sysfs):
     assert env["TT_VISIBLE_DEVICES"] == ",".join(grant.bdfs)
 
 
+def test_env_also_emits_the_numeric_device_ids(tmp_path, sysfs):
+    """TT_VISIBLE_DEVICES stays BDFs. Engines that open /dev/tenstorrent/N
+    directly (the qwen-tt bundle's run.sh) want the numbers, and copying the
+    BDFs into their variable made them refuse to start (2026-12-01)."""
+    km, gk = make(tmp_path, sysfs)
+    grant = km.acquire("1", who="claude:test", pid=1)
+    env = km.env_for(grant)
+    assert env["TT_LAB_DEVICES"] == ",".join(str(i) for i in grant.dev_indices)
+    assert ":" not in env["TT_LAB_DEVICES"]
+
+
+def test_env_for_a_raw_lease_dict_maps_the_bdfs_to_device_ids(tmp_path, sysfs):
+    km, gk = make(tmp_path, sysfs)
+    grant = km.acquire("1", who="claude:test", pid=1)
+    lease = gk.read_lease(grant.lease_id)
+    env = km.env_for(lease)
+    assert env["TT_LAB_DEVICES"] == ",".join(str(i) for i in grant.dev_indices)
+
+
+def test_raw_lease_ids_come_from_the_topology_not_from_counting(tmp_path, sysfs):
+    """A lease on the last chip must report that chip's own device number."""
+    km, gk = make(tmp_path, sysfs)
+    chip = max((c for b in gk.boards for c in b.chips), key=lambda c: c.dev_index)
+    assert chip.dev_index > 0
+    env = km.env_for({"chips": [chip.bdf]})
+    assert env["TT_LAB_DEVICES"] == str(chip.dev_index)
+
+
+def test_numeric_ids_are_left_out_when_a_bdf_is_not_on_the_box(tmp_path, sysfs):
+    """Two lists that disagree about which chips are meant are worse than one."""
+    km, gk = make(tmp_path, sysfs)
+    chip = gk.boards[0].chips[0]
+    env = km.env_for({"chips": [chip.bdf, "0000:ff:00.0"]})
+    assert "TT_LAB_DEVICES" not in env
+    assert env["TT_VISIBLE_DEVICES"] == f"{chip.bdf},0000:ff:00.0"
+
+
 def test_release_frees_the_unit_and_resets(tmp_path, sysfs):
     calls = []
     km, gk = make(tmp_path, sysfs)

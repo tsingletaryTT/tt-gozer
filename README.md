@@ -114,7 +114,7 @@ To hold a lease across several commands:
 
 ```bash
 gozer acquire --chips all --who "me:llama-bringup" --reason "8b perf sweep" --expect 2h
-eval "$(gozer env 2f9a1c)"     # exports TT_VISIBLE_DEVICES
+eval "$(gozer env 2f9a1c)"     # exports TT_VISIBLE_DEVICES (BDFs) and TT_LAB_DEVICES (device numbers)
 pytest tests/test_decode.py
 python bench.py
 gozer release 2f9a1c           # resets your chips for the next tenant

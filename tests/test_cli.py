@@ -50,6 +50,7 @@ def test_acquire_prints_the_export_line_and_exits_zero(env, capsys):
     assert code == 0
     assert "export TT_VISIBLE_DEVICES=" in out
     assert "0000:" in out
+    assert "export TT_LAB_DEVICES=" in out
 
 
 def test_acquire_notes_the_board_expansion(env, capsys):
