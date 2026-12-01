@@ -226,6 +226,43 @@ def test_env_for_a_raw_lease_dict_reads_the_chips_key(tmp_path, sysfs):
     assert env["TT_VISIBLE_DEVICES"] == ",".join(grant.bdfs)
 
 
+def test_env_also_emits_the_numeric_device_ids(tmp_path, sysfs):
+    """TT_VISIBLE_DEVICES stays BDFs. Engines that open /dev/tenstorrent/N
+    directly (the qwen-tt bundle's run.sh) want the numbers, and copying the
+    BDFs into their variable made them refuse to start (2026-12-01)."""
+    km, gk = make(tmp_path, sysfs)
+    grant = km.acquire("1", who="claude:test", pid=1)
+    env = km.env_for(grant)
+    assert env["TT_LAB_DEVICES"] == ",".join(str(i) for i in grant.dev_indices)
+    assert ":" not in env["TT_LAB_DEVICES"]
+
+
+def test_env_for_a_raw_lease_dict_maps_the_bdfs_to_device_ids(tmp_path, sysfs):
+    km, gk = make(tmp_path, sysfs)
+    grant = km.acquire("1", who="claude:test", pid=1)
+    lease = gk.read_lease(grant.lease_id)
+    env = km.env_for(lease)
+    assert env["TT_LAB_DEVICES"] == ",".join(str(i) for i in grant.dev_indices)
+
+
+def test_raw_lease_ids_come_from_the_topology_not_from_counting(tmp_path, sysfs):
+    """A lease on the last chip must report that chip's own device number."""
+    km, gk = make(tmp_path, sysfs)
+    chip = max((c for b in gk.boards for c in b.chips), key=lambda c: c.dev_index)
+    assert chip.dev_index > 0
+    env = km.env_for({"chips": [chip.bdf]})
+    assert env["TT_LAB_DEVICES"] == str(chip.dev_index)
+
+
+def test_numeric_ids_are_left_out_when_a_bdf_is_not_on_the_box(tmp_path, sysfs):
+    """Two lists that disagree about which chips are meant are worse than one."""
+    km, gk = make(tmp_path, sysfs)
+    chip = gk.boards[0].chips[0]
+    env = km.env_for({"chips": [chip.bdf, "0000:ff:00.0"]})
+    assert "TT_LAB_DEVICES" not in env
+    assert env["TT_VISIBLE_DEVICES"] == f"{chip.bdf},0000:ff:00.0"
+
+
 def test_release_frees_the_unit_and_resets(tmp_path, sysfs):
     calls = []
     km, gk = make(tmp_path, sysfs)
@@ -473,6 +510,20 @@ def test_run_releases_on_nonzero_exit(tmp_path, sysfs):
                 chips_spec="1", who="claude:test", pid=1)
     assert rc == 3
     assert gk.all_leases() == []
+
+
+def test_run_drops_a_stale_numeric_id_list_the_lease_cannot_map(tmp_path, sysfs, monkeypatch):
+    """When env_for leaves TT_LAB_DEVICES out, a value already in the caller's
+    environment must not reach the child: it names chips this lease may not hold."""
+    km, gk = make(tmp_path, sysfs)
+    km.reset_runner = lambda argv, **kw: _Ok()
+    monkeypatch.setenv("TT_LAB_DEVICES", "9")
+    real = km.env_for
+    km.env_for = lambda g: {k: v for k, v in real(g).items() if k != "TT_LAB_DEVICES"}
+    out = tmp_path / "seen"
+    code = f"import os; open({str(out)!r}, 'w').write(repr(os.environ.get('TT_LAB_DEVICES')))"
+    assert km.run([sys.executable, "-c", code], chips_spec="1", who="claude:test", pid=1) == 0
+    assert out.read_text() == "None"
 
 
 def test_run_exports_visible_devices_to_the_child(tmp_path, sysfs):

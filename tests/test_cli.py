@@ -50,6 +50,7 @@ def test_acquire_prints_the_export_line_and_exits_zero(env, capsys):
     assert code == 0
     assert "export TT_VISIBLE_DEVICES=" in out
     assert "0000:" in out
+    assert "export TT_LAB_DEVICES=" in out
 
 
 def test_acquire_notes_the_board_expansion(env, capsys):
@@ -102,6 +103,22 @@ def test_env_prints_export_lines_for_a_lease(env, capsys):
     lease = json.loads(out)["lease_id"]
     code, text = run(["env", lease], capsys)
     assert code == 0 and text.startswith("export TT_VISIBLE_DEVICES=")
+
+
+def test_env_unsets_a_stale_numeric_id_list_the_lease_cannot_map(env, capsys, monkeypatch):
+    """eval "$(gozer env L)" must not leave an old TT_LAB_DEVICES in the shell
+    when the lease has no numeric ids to offer."""
+    from gozer import keymaster
+    _, out = run(["acquire", "--chips", "1", "--who", "x", "--json"], capsys)
+    lease = json.loads(out)["lease_id"]
+    real = keymaster.Keymaster.env_for
+    monkeypatch.setattr(keymaster.Keymaster, "env_for",
+                        lambda self, g: {k: v for k, v in real(self, g).items()
+                                         if k != "TT_LAB_DEVICES"})
+    code, text = run(["env", lease], capsys)
+    assert code == 0
+    assert "unset TT_LAB_DEVICES" in text.splitlines()
+    assert "export TT_LAB_DEVICES" not in text
 
 
 def test_queue_lists_waiting_requests(env, capsys):

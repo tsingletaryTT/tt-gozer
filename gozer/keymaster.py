@@ -1044,9 +1044,29 @@ class Keymaster:
     # ---- env and run ------------------------------------------------------
 
     def env_for(self, grant_or_lease) -> dict[str, str]:
-        bdfs = (grant_or_lease.bdfs if isinstance(grant_or_lease, Grant)
-                else grant_or_lease["chips"])
-        return {"TT_VISIBLE_DEVICES": ",".join(bdfs)}
+        if isinstance(grant_or_lease, Grant):
+            bdfs = grant_or_lease.bdfs
+            indices = list(grant_or_lease.dev_indices)
+        else:
+            bdfs = grant_or_lease["chips"]
+            by_bdf = {c.bdf: c.dev_index
+                      for b in self.gk.boards for c in b.chips}
+            indices = [by_bdf[b] for b in bdfs if b in by_bdf]
+        env = {"TT_VISIBLE_DEVICES": ",".join(bdfs)}
+        # TT_VISIBLE_DEVICES stays BDFs (tt-metal and UMD read those). Engines
+        # that open /dev/tenstorrent/N directly, such as the qwen-tt bundle,
+        # read TT_LAB_DEVICES as numeric ids and refuse BDFs, so give them the
+        # numbers. Left out when a BDF is no longer on the box, so the two
+        # lists never disagree about which chips are meant.
+        if len(indices) == len(bdfs):
+            env["TT_LAB_DEVICES"] = ",".join(str(i) for i in indices)
+        return env
+
+    @staticmethod
+    def env_unset(offered: dict[str, str]) -> list[str]:
+        """Variables gozer owns that `offered` leaves out, so a value already in
+        the caller's shell must be cleared rather than trusted."""
+        return [n for n in ("TT_LAB_DEVICES",) if n not in offered]
 
     def run(self, argv: list[str], *, _before_unblock=None, **acquire_kwargs) -> int:
         """Acquire, run, always release -- including on signal.
@@ -1104,7 +1124,12 @@ class Keymaster:
                 return 10
 
             env = dict(os.environ)
-            env.update(self.env_for(grant))
+            offered = self.env_for(grant)
+            # A numeric id list left over from the caller's shell names chips
+            # this lease may not hold; drop it when the lease has none to give.
+            for name in self.env_unset(offered):
+                env.pop(name, None)
+            env.update(offered)
             proc = None
 
             def _forward(signum, _frame):

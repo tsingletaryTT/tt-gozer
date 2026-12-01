@@ -524,6 +524,8 @@ def _render_grant(grant: Grant, gk, owner_pid: int | None = None) -> str:
         lines.append(f"  note: {', '.join(grant.unreset)} came back from a crashed lease "
                      f"without a reset; for clean silicon run: gozer reset {grant.lease_id}")
     lines.append(f"  export TT_VISIBLE_DEVICES={','.join(grant.bdfs)}")
+    lines.append(f"  export TT_LAB_DEVICES={idx}"
+                 "   # the same chips as device numbers, for engines that open /dev/tenstorrent/N")
     lines.append(f"  lease {grant.lease_id}   release with: "
                  f"gozer release {grant.lease_id}")
     if owner_pid is not None:
@@ -887,7 +889,9 @@ def cmd_env(args) -> int:
         _emit({"error": "not found"}, f"lease {args.lease} not found", args.json)
         return EXIT_NO_LEASE
     env = km.env_for(lease)
-    _emit(env, "\n".join(f"export {k}={v}" for k, v in env.items()), args.json)
+    unset = km.env_unset(env)
+    lines = [f"export {k}={v}" for k, v in env.items()] + [f"unset {n}" for n in unset]
+    _emit({**env, **({"unset": unset} if unset else {})}, "\n".join(lines), args.json)
     return EXIT_OK
 
 
