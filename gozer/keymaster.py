@@ -1062,6 +1062,12 @@ class Keymaster:
             env["TT_LAB_DEVICES"] = ",".join(str(i) for i in indices)
         return env
 
+    @staticmethod
+    def env_unset(offered: dict[str, str]) -> list[str]:
+        """Variables gozer owns that `offered` leaves out, so a value already in
+        the caller's shell must be cleared rather than trusted."""
+        return [n for n in ("TT_LAB_DEVICES",) if n not in offered]
+
     def run(self, argv: list[str], *, _before_unblock=None, **acquire_kwargs) -> int:
         """Acquire, run, always release -- including on signal.
 
@@ -1118,7 +1124,12 @@ class Keymaster:
                 return 10
 
             env = dict(os.environ)
-            env.update(self.env_for(grant))
+            offered = self.env_for(grant)
+            # A numeric id list left over from the caller's shell names chips
+            # this lease may not hold; drop it when the lease has none to give.
+            for name in self.env_unset(offered):
+                env.pop(name, None)
+            env.update(offered)
             proc = None
 
             def _forward(signum, _frame):

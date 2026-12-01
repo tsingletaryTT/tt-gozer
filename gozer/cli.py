@@ -889,7 +889,9 @@ def cmd_env(args) -> int:
         _emit({"error": "not found"}, f"lease {args.lease} not found", args.json)
         return EXIT_NO_LEASE
     env = km.env_for(lease)
-    _emit(env, "\n".join(f"export {k}={v}" for k, v in env.items()), args.json)
+    unset = km.env_unset(env)
+    lines = [f"export {k}={v}" for k, v in env.items()] + [f"unset {n}" for n in unset]
+    _emit({**env, **({"unset": unset} if unset else {})}, "\n".join(lines), args.json)
     return EXIT_OK
 
 

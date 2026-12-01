@@ -512,6 +512,20 @@ def test_run_releases_on_nonzero_exit(tmp_path, sysfs):
     assert gk.all_leases() == []
 
 
+def test_run_drops_a_stale_numeric_id_list_the_lease_cannot_map(tmp_path, sysfs, monkeypatch):
+    """When env_for leaves TT_LAB_DEVICES out, a value already in the caller's
+    environment must not reach the child: it names chips this lease may not hold."""
+    km, gk = make(tmp_path, sysfs)
+    km.reset_runner = lambda argv, **kw: _Ok()
+    monkeypatch.setenv("TT_LAB_DEVICES", "9")
+    real = km.env_for
+    km.env_for = lambda g: {k: v for k, v in real(g).items() if k != "TT_LAB_DEVICES"}
+    out = tmp_path / "seen"
+    code = f"import os; open({str(out)!r}, 'w').write(repr(os.environ.get('TT_LAB_DEVICES')))"
+    assert km.run([sys.executable, "-c", code], chips_spec="1", who="claude:test", pid=1) == 0
+    assert out.read_text() == "None"
+
+
 def test_run_exports_visible_devices_to_the_child(tmp_path, sysfs):
     km, gk = make(tmp_path, sysfs)
     km.reset_runner = lambda argv, **kw: _Ok()
